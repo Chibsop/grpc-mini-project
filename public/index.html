@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>gRPC Weather Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:          #07090f;
+      --card:        rgba(255,255,255,0.04);
+      --card-hover:  rgba(255,255,255,0.07);
+      --border:      rgba(255,255,255,0.07);
+      --border-hi:   rgba(255,255,255,0.14);
+      --txt:         #f1f5f9;
+      --txt-2:       #94a3b8;
+      --txt-3:       #475569;
+      --blue:        #60a5fa;
+      --purple:      #a78bfa;
+      --green:       #34d399;
+      --yellow:      #fbbf24;
+      --red:         #f87171;
+    }
+
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--txt);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Ambient gradient blobs */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background:
+        radial-gradient(ellipse 60% 50% at 15% 15%,  rgba(96,165,250,.07)  0%, transparent 60%),
+        radial-gradient(ellipse 60% 50% at 85% 85%,  rgba(167,139,250,.07) 0%, transparent 60%),
+        radial-gradient(ellipse 40% 30% at 50% 50%,  rgba(52,211,153,.04)  0%, transparent 70%);
+      pointer-events: none; z-index: 0;
+    }
+
+    .wrap { position:relative; z-index:1; max-width:1180px; margin:0 auto; padding:28px 20px; }
+
+    /* ── Header ─────────────────────────────────────────────────────────────── */
+    .header {
+      display:flex; align-items:center; justify-content:space-between;
+      flex-wrap:wrap; gap:14px; margin-bottom:28px;
+    }
+    .header h1 {
+      font-size:1.7rem; font-weight:800; letter-spacing:-.03em;
+      background: linear-gradient(120deg, #60a5fa 20%, #a78bfa 80%);
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+    }
+    .header p { font-size:.82rem; color:var(--txt-2); margin-top:3px; }
+
+    .badges { display:flex; gap:8px; flex-wrap:wrap; }
+    .badge {
+      display:inline-flex; align-items:center; gap:6px;
+      padding:4px 11px; border-radius:999px;
+      font-size:.72rem; font-weight:600; letter-spacing:.04em;
+    }
+    .badge-blue   { background:rgba(96,165,250,.1);  border:1px solid rgba(96,165,250,.25);  color:var(--blue); }
+    .badge-green  { background:rgba(52,211,153,.1);  border:1px solid rgba(52,211,153,.25);  color:var(--green); }
+    .badge-purple { background:rgba(167,139,250,.1); border:1px solid rgba(167,139,250,.25); color:var(--purple); }
+    .dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex-shrink:0; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.75)} }
+    .dot-pulse { animation:pulse 1.6s ease-in-out infinite; }
+
+    /* ── City Tabs ───────────────────────────────────────────────────────────── */
+    .cities { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:24px; }
+    .city-btn {
+      padding:7px 17px; border-radius:999px; border:1px solid var(--border);
+      background:var(--card); color:var(--txt-2); font-size:.82rem; font-weight:500;
+      cursor:pointer; transition:all .18s; backdrop-filter:blur(8px);
+    }
+    .city-btn:hover  { border-color:var(--border-hi); color:var(--txt); background:var(--card-hover); }
+    .city-btn.active { background:rgba(96,165,250,.14); border-color:rgba(96,165,250,.4); color:var(--blue); }
+
+    /* ── Card ────────────────────────────────────────────────────────────────── */
+    .card {
+      background:var(--card); backdrop-filter:blur(18px);
+      border:1px solid var(--border); border-radius:20px; padding:22px;
+      transition:border-color .25s;
+    }
+    .card:hover { border-color:var(--border-hi); }
+    .card-head {
+      display:flex; align-items:center; justify-content:space-between;
+      margin-bottom:18px; flex-wrap:wrap; gap:8px;
+    }
+    .card-label {
+      font-size:.7rem; font-weight:700; text-transform:uppercase;
+      letter-spacing:.1em; color:var(--txt-3);
+    }
+
+    /* ── Main Two-Column Grid ─────────────────────────────────────────────────── */
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:18px; }
+    @media(max-width:700px){ .grid2{grid-template-columns:1fr;} }
+
+    /* ── Current Weather ─────────────────────────────────────────────────────── */
+    .wx-icon  { font-size:3.6rem; line-height:1; margin-bottom:6px; display:block; }
+    .wx-temp  {
+      font-size:3.4rem; font-weight:800; letter-spacing:-.04em; line-height:1;
+      background:linear-gradient(135deg,#f1f5f9,#64748b);
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+    }
+    .wx-cond  { font-size:1.05rem; font-weight:500; color:var(--txt-2); margin:8px 0 18px; }
+    .meta-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .meta-box {
+      background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,.055);
+      border-radius:12px; padding:11px 13px;
+    }
+    .meta-lbl { font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--txt-3); margin-bottom:4px; }
+    .meta-val { font-size:.95rem; font-weight:600; }
+    .rpc-foot {
+      display:flex; align-items:center; justify-content:space-between;
+      margin-top:18px; padding-top:14px; border-top:1px solid rgba(255,255,255,.06);
+      font-size:.75rem; color:var(--txt-3);
+    }
+    .rpc-foot .lat { color:var(--green); font-weight:600; }
+
+    /* ── Stream Card ─────────────────────────────────────────────────────────── */
+    .stream-head-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .stream-status { display:flex; align-items:center; gap:6px; }
+    .status-dot { width:8px; height:8px; border-radius:50%; background:var(--txt-3); flex-shrink:0; }
+    .status-txt { font-size:.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--txt-3); }
+
+    .feed {
+      height:255px; overflow-y:auto; display:flex; flex-direction:column-reverse; gap:5px;
+      padding:2px 0;
+      scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.1) transparent;
+    }
+    .feed::-webkit-scrollbar { width:4px; }
+    .feed::-webkit-scrollbar-thumb { background:rgba(255,255,255,.1); border-radius:2px; }
+
+    @keyframes slideIn { from{opacity:0;transform:translateY(-7px)} to{opacity:1;transform:translateY(0)} }
+    .feed-row {
+      display:flex; align-items:center; gap:10px;
+      padding:9px 11px; background:rgba(255,255,255,.03);
+      border:1px solid rgba(255,255,255,.05); border-radius:10px;
+      font-size:.78rem; animation:slideIn .25s ease; flex-shrink:0;
+    }
+    .feed-row.new { border-color:rgba(52,211,153,.2); background:rgba(52,211,153,.04); }
+    .f-time  { color:var(--txt-3); font-family:monospace; font-size:.7rem; min-width:72px; }
+    .f-temp  { font-weight:700; color:var(--yellow); min-width:52px; }
+    .f-cond  { color:var(--txt-2); flex:1; }
+    .f-wind  { color:var(--txt-3); font-size:.7rem; }
+    .feed-count { font-size:.73rem; color:var(--txt-3); text-align:center; padding-top:8px; border-top:1px solid rgba(255,255,255,.05); margin-top:2px; }
+
+    /* ── Forecast ─────────────────────────────────────────────────────────────── */
+    .forecast-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; }
+    @media(max-width:580px){ .forecast-grid{grid-template-columns:repeat(3,1fr);} }
+
+    .fc-day {
+      background:var(--card); border:1px solid var(--border); border-radius:16px;
+      padding:14px 10px; text-align:center; cursor:default;
+      transition:all .2s; backdrop-filter:blur(18px);
+    }
+    .fc-day:hover { background:var(--card-hover); border-color:var(--border-hi); transform:translateY(-2px); }
+    .fc-date { font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--txt-3); margin-bottom:8px; }
+    .fc-icon { font-size:1.6rem; margin-bottom:7px; }
+    .fc-temps { display:flex; justify-content:center; gap:6px; font-size:.82rem; margin-bottom:5px; }
+    .fc-hi  { font-weight:700; color:var(--yellow); }
+    .fc-lo  { color:var(--txt-3); }
+    .fc-rain { font-size:.68rem; color:var(--blue); }
+
+    /* ── Info Banner ──────────────────────────────────────────────────────────── */
+    .info {
+      background:rgba(96,165,250,.04); border:1px solid rgba(96,165,250,.1);
+      border-radius:18px; padding:20px 24px; margin-top:18px;
+      display:flex; gap:28px; flex-wrap:wrap;
+    }
+    .info-item { display:flex; align-items:flex-start; gap:12px; flex:1; min-width:200px; }
+    .info-ico  { font-size:1.3rem; flex-shrink:0; margin-top:1px; }
+    .info-body h3 { font-size:.82rem; font-weight:700; margin-bottom:3px; }
+    .info-body p  { font-size:.76rem; color:var(--txt-2); line-height:1.55; }
+
+    /* ── Skeleton ────────────────────────────────────────────────────────────── */
+    .sk {
+      background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.08) 50%,rgba(255,255,255,.04) 75%);
+      background-size:300% 100%; animation:shimmer 1.5s infinite; border-radius:8px;
+    }
+    @keyframes shimmer { 0%{background-position:300% 0} 100%{background-position:-300% 0} }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header class="header">
+    <div>
+      <h1>⚡ gRPC Weather Dashboard</h1>
+      <p>Real-time weather powered by gRPC — Node.js + TypeScript</p>
+    </div>
+    <div class="badges">
+      <span class="badge badge-blue"><span class="dot"></span>Unary RPC</span>
+      <span class="badge badge-green"><span class="dot dot-pulse"></span>Server Streaming</span>
+      <span class="badge badge-purple"><span class="dot"></span>HTTP/2 · Protobuf</span>
+    </div>
+  </header>
+
+  <!-- City Tabs -->
+  <div class="cities" id="cities"></div>
+
+  <!-- Main Grid -->
+  <div class="grid2">
+
+    <!-- Current Weather (Unary RPC) -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Current Weather</span>
+        <span class="badge badge-blue"><span class="dot"></span>Unary RPC</span>
+      </div>
+      <div id="wxBody">
+        <div class="sk" style="width:60px;height:60px;border-radius:12px;margin-bottom:10px;"></div>
+        <div class="sk" style="width:110px;height:46px;border-radius:8px;margin-bottom:8px;"></div>
+        <div class="sk" style="width:150px;height:18px;border-radius:4px;margin-bottom:18px;"></div>
+        <div class="meta-grid">
+          <div class="sk" style="height:58px;border-radius:12px;"></div>
+          <div class="sk" style="height:58px;border-radius:12px;"></div>
+          <div class="sk" style="height:58px;border-radius:12px;"></div>
+          <div class="sk" style="height:58px;border-radius:12px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Stream (Server Streaming RPC) -->
+    <div class="card">
+      <div class="card-head">
+        <span class="card-label">Live Updates</span>
+        <div class="stream-head-right">
+          <div class="stream-status">
+            <span class="status-dot" id="sDot"></span>
+            <span class="status-txt" id="sTxt">Connecting…</span>
+          </div>
+          <span class="badge badge-green"><span class="dot dot-pulse"></span>Server Streaming</span>
+        </div>
+      </div>
+      <div class="feed" id="feed"></div>
+      <div class="feed-count" id="feedCount">Waiting for updates…</div>
+    </div>
+
+  </div>
+
+  <!-- 5-Day Forecast (Unary RPC) -->
+  <div class="card" style="margin-bottom:0">
+    <div class="card-head">
+      <span class="card-label">5-Day Forecast</span>
+      <span class="badge badge-blue"><span class="dot"></span>Unary RPC</span>
+    </div>
+    <div class="forecast-grid" id="forecast"></div>
+  </div>
+
+  <!-- Info Banner -->
+  <div class="info">
+    <div class="info-item">
+      <div class="info-ico">🔵</div>
+      <div class="info-body">
+        <h3>Unary RPC</h3>
+        <p>One request → one response. Powers current weather and forecast. Like REST, but serialized with Protocol Buffers over HTTP/2.</p>
+      </div>
+    </div>
+    <div class="info-item">
+      <div class="info-ico">🟢</div>
+      <div class="info-body">
+        <h3>Server Streaming RPC</h3>
+        <p>One request → continuous stream of responses. The server pushes updates every 3 s until the client cancels the call.</p>
+      </div>
+    </div>
+    <div class="info-item">
+      <div class="info-ico">⚡</div>
+      <div class="info-body">
+        <h3>Protocol Buffers / HTTP/2</h3>
+        <p>Strongly-typed contracts via .proto files. Binary encoding is 5–10× smaller than JSON, with multiplexed streams over a single connection.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const CITIES = ['Chennai','Mumbai','Delhi','Bangalore','London','New York','Tokyo'];
+  const ICONS  = {
+    'Sunny':'☀️','Partly Cloudy':'⛅','Cloudy':'☁️','Rainy':'🌧️','Drizzle':'🌦️',
+    'Overcast':'🌥️','Hot':'🌡️','Clear':'✨','Humid':'💧','Hazy':'🌫️',
+    'Breezy':'💨','Pleasant':'🌸','Mild':'🌤️','Light Rain':'🌂',
+  };
+
+  let city = 'Chennai', es = null, count = 0;
+
+  const icon = c => ICONS[c] || '🌤️';
+  const hms  = s => new Date(s).toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  /* City tabs */
+  const citiesEl = document.getElementById('cities');
+  CITIES.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'city-btn' + (c === city ? ' active' : '');
+    b.textContent = c;
+    b.onclick = () => pick(c);
+    citiesEl.appendChild(b);
+  });
+
+  /* Current weather */
+  function renderWx(d, ms) {
+    document.getElementById('wxBody').innerHTML = `
+      <span class="wx-icon">${icon(d.condition)}</span>
+      <div class="wx-temp">${d.temperature}°C</div>
+      <div class="wx-cond">${d.condition}</div>
+      <div class="meta-grid">
+        <div class="meta-box"><div class="meta-lbl">💧 Humidity</div>   <div class="meta-val">${d.humidity}%</div></div>
+        <div class="meta-box"><div class="meta-lbl">🌡️ Feels Like</div> <div class="meta-val">${d.feels_like}°C</div></div>
+        <div class="meta-box"><div class="meta-lbl">💨 Wind</div>       <div class="meta-val">${d.wind_speed} km/h ${d.wind_direction}</div></div>
+        <div class="meta-box"><div class="meta-lbl">☀️ UV Index</div>   <div class="meta-val">${d.uv_index}</div></div>
+      </div>
+      <div class="rpc-foot">
+        <span>Latency: <span class="lat">${ms} ms</span></span>
+        <span>${new Date(d.timestamp).toLocaleTimeString()}</span>
+      </div>`;
+  }
+
+  /* Forecast */
+  function renderFc(data) {
+    if (!data.days) return;
+    document.getElementById('forecast').innerHTML = data.days.map(d => `
+      <div class="fc-day">
+        <div class="fc-date">${d.date.split(',')[0]}</div>
+        <div class="fc-icon">${icon(d.condition)}</div>
+        <div class="fc-temps"><span class="fc-hi">${d.high}°</span><span class="fc-lo">${d.low}°</span></div>
+        <div class="fc-rain">💧 ${Math.round(d.precipitation_chance)}%</div>
+      </div>`).join('');
+  }
+
+  /* Stream feed */
+  function addRow(d) {
+    count++;
+    const feed = document.getElementById('feed');
+    const row  = document.createElement('div');
+    row.className = 'feed-row new';
+    row.innerHTML = `
+      <span class="f-time">${hms(d.timestamp)}</span>
+      <span class="f-temp">${d.temperature}°C</span>
+      <span class="f-cond">${icon(d.condition)} ${d.condition}</span>
+      <span class="f-wind">💨 ${d.wind_speed}</span>`;
+    feed.insertBefore(row, feed.firstChild);
+    // Remove 'new' highlight after one second
+    setTimeout(() => row.classList.remove('new'), 1000);
+    // Cap at 50 rows
+    while (feed.children.length > 50) feed.removeChild(feed.lastChild);
+    document.getElementById('feedCount').textContent =
+      `${count} update${count !== 1 ? 's' : ''} received`;
+  }
+
+  function setStatus(s) {
+    const cfg = {
+      connected:    { color: '#34d399', txt: 'LIVE'          },
+      connecting:   { color: '#fbbf24', txt: 'Connecting…'   },
+      disconnected: { color: '#f87171', txt: 'Reconnecting…' },
+    }[s] || {};
+    document.getElementById('sDot').style.background = cfg.color;
+    document.getElementById('sTxt').style.color      = cfg.color;
+    document.getElementById('sTxt').textContent      = cfg.txt;
+  }
+
+  function clearFeed() {
+    document.getElementById('feed').innerHTML = '';
+    document.getElementById('feedCount').textContent = 'Waiting for updates…';
+    count = 0;
+  }
+
+  /* Data fetches */
+  async function fetchWx(c) {
+    const t0  = Date.now();
+    const res = await fetch(`/api/weather/${encodeURIComponent(c)}`);
+    const d   = await res.json();
+    renderWx(d, Date.now() - t0);
+  }
+
+  async function fetchFc(c) {
+    const res = await fetch(`/api/forecast/${encodeURIComponent(c)}?days=5`);
+    const d   = await res.json();
+    renderFc(d);
+  }
+
+  function connectStream(c) {
+    if (es) { es.close(); es = null; }
+    setStatus('connecting');
+    es = new EventSource(`/api/stream/${encodeURIComponent(c)}`);
+    es.addEventListener('connected', () => setStatus('connected'));
+    es.onmessage = e => addRow(JSON.parse(e.data));
+    es.onerror   = () => {
+      setStatus('disconnected');
+      es.close(); es = null;
+      setTimeout(() => { if (city === c) connectStream(c); }, 3000);
+    };
+  }
+
+  function pick(c) {
+    city = c;
+    document.querySelectorAll('.city-btn').forEach(b =>
+      b.classList.toggle('active', b.textContent === c));
+    clearFeed();
+    fetchWx(c);
+    fetchFc(c);
+    connectStream(c);
+  }
+
+  // Boot
+  pick('Chennai');
+</script>
+</body>
+</html>

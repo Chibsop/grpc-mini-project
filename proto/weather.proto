@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package weather;
+
+// ─── Service Definition ───────────────────────────────────────────────────────
+
+service WeatherService {
+  // Unary RPC: One request → one response (like REST)
+  rpc GetCurrentWeather (WeatherRequest) returns (WeatherResponse);
+
+  // Unary RPC: One request → one response (forecast snapshot)
+  rpc GetForecast (ForecastRequest) returns (ForecastResponse);
+
+  // Server Streaming RPC: One request → stream of responses (live updates)
+  rpc StreamWeatherUpdates (WeatherRequest) returns (stream WeatherResponse);
+}
+
+// ─── Messages ─────────────────────────────────────────────────────────────────
+
+message WeatherRequest {
+  string city = 1;
+}
+
+message ForecastRequest {
+  string city = 1;
+  int32 days   = 2;
+}
+
+message WeatherResponse {
+  string city           = 1;
+  double temperature    = 2;
+  double humidity       = 3;
+  double wind_speed     = 4;
+  string condition      = 5;
+  string timestamp      = 6;
+  double feels_like     = 7;
+  string wind_direction = 8;
+  double uv_index       = 9;
+  double visibility     = 10;
+}
+
+message DayForecast {
+  string date                = 1;
+  double high                = 2;
+  double low                 = 3;
+  string condition           = 4;
+  double precipitation_chance = 5;
+}
+
+message ForecastResponse {
+  string      city = 1;
+  repeated DayForecast days = 2;
+}
